@@ -1,53 +1,66 @@
 # ELMS Website Prototype
 
-A working front-end prototype of the E-Learning Management System, for students, teachers and the Academic Office.
+A working website for the five functions of the E-Learning Management System, for students, teachers and admins.
 
 ## Run it
 
-Double-click `index.html`. It opens in any modern browser. Nothing needs to be installed and no internet connection is needed.
+Double-click `index.html`. Nothing needs to be installed and no internet connection is needed.
 
-## Demo accounts
+## Sample accounts
 
-All demo accounts use the password `Setec@123`. All people and scores are fictional.
+On the log in page, press **Student**, **Teacher** or **Admin**. All sample accounts use the password `Demo1234`. All people and scores are made up.
 
-| ID | Role | Good for showing |
+| Email | Role | Good for showing |
 |---|---|---|
-| `S250001` | Student (Sok Dara) | Every student page, including a re-exam |
-| `S250006` | Student (Tep Malis) | First login with a forced password change |
-| `T002` | Teacher (Meas Sreymom) | Lessons, assignments, marking, attendance, exam scores |
-| `A001` | Academic Office (Keo Sophea) | Accounts, offerings, exams, certificates, attendance, leave, announcements |
+| `student1@example.com` | Student | Lessons, a published grade, results |
+| `student2@example.com` | Student | A grade that is not published yet, a rejected request |
+| `student3@example.com` | Student | A request that is waiting |
+| `teacher1@example.com` | Teacher | Lessons, grading, class report |
+| `teacher2@example.com` | Teacher | Work that is not graded yet |
+| `admin@example.com` | Admin | Requests, users and roles, school report |
 
-`S250002` to `S250008`, `T001`, `T003`, `T004` and `A002` also work.
+## The five functions
+
+| Function | Pages | Tables |
+|---|---|---|
+| 1. User Management | Log in, Create an account, Profile, Users | `users` |
+| 2. Course Management | Your courses, Course, Lesson | `courses`, `lessons`, `materials` |
+| 3. Enrollment Management | Courses, Requests, Class list | `enrollments` |
+| 4. Assessment Management | Quizzes and assignments, Hand in, Grading | `assessments`, `submissions` |
+| 5. Progress & Report Management | Results, Class report, School report | `progress` |
 
 ## A short demo
 
-1. Log in as `S250001`. Show the dashboard, a course, the exam schedule and the results.
-2. Send a leave request and log out.
-3. Log in as `A001`, open Leave Requests and approve it.
-4. Log in as `S250001` again and open the bell. The decision is there.
-5. Log in as `T002`, open Attendance and take today’s attendance.
+1. Press **Admin**. Approve the request from Student Three.
+2. Log out and press **Teacher**. Open **Grading**, then Quiz 1. Publish the grade of Student Two. Open **Class report**.
+3. Log out and log in as `student2@example.com`. Open **Results**. The grade is there now.
+4. Log out and log in as `student3@example.com`. The course is open. Complete a lesson and hand in Quiz 1.
 
-**Show how attendance and leave work together:** log in as `S250001` and send a leave request for 28 December 2026, Session 1. As `T002`, mark Sok Dara absent in today’s class. Then approve the request as `A001`. The absence changes to Excused.
+**Reset sample data** at the bottom of every page brings back the original data.
 
-**Reset demo data** at the bottom of the menu restores the original data.
+## Rules the website checks
+
+- A new account is a student. An admin can change the role.
+- A student can study, hand in work and complete lessons only after an admin approves the request.
+- A student can hand in each quiz or assignment once.
+- A score cannot be higher than the maximum score.
+- A student sees a grade only after the teacher publishes it.
+- Teachers can change only their own courses.
 
 ## What is real and what is simulated
 
-- The data comes from the `elms` MySQL database, exported to `js/data.js` with the same table and column names.
-- The website is **not connected to MySQL**. Changes are saved in the browser (localStorage) only.
-- Login is a demo. A finished system must check passwords and permissions on a server.
-- The date is fixed to Monday 28 December 2026, so the timetable and exams always look right.
-- Files are not uploaded or opened. Only the file name is saved.
-- Staff accounts can be created with the SQL script, but the prototype only creates student accounts.
+- The data uses the same 8 tables, columns and rows as `ELMS-Database.sql`.
+- The website is **not connected to MySQL**. Changes are saved in the browser only.
+- Log in is a demo. A finished system must check passwords and permissions on a server.
+- Files are not uploaded. Only the file name and link are saved, and the sample files do not exist.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `index.html` | Start page |
-| `css/styles.css` | Colours, layout, desktop, tablet and mobile styles |
+| `css/styles.css` | Colors, layout, phone and print styles |
 | `js/data.js` | Sample data from the database |
-| `js/store.js` | Reads and writes data, login, grade and attendance rules |
-| `js/ui.js` | Reusable components: tables, forms, cards, badges, dialogs |
-| `js/pages/*.js` | Pages for each role, and shared pages |
-| `js/app.js` | Menu, navigation and event handling |
+| `js/store.js` | Reads and writes data, checks the rules |
+| `js/ui.js` | Shared parts: forms, tables, lesson path, red pen mark |
+| `js/pages/*.js` | Pages for accounts, students, teachers and admins |
+| `js/app.js` | Menu, page addresses and events |

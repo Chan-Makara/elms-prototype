@@ -1,94 +1,59 @@
-/* Application shell: login, navigation, routing and event handling */
-const App = (() => {
-  const { esc, icon, field, form } = UI;
-  const root = document.getElementById('app');
+/* Menu, page addresses and events */
+const LOGO = h`<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24V9M16 24V9M27 24V9" /><circle cx="5" cy="9" r="4"/><circle cx="16" cy="9" r="4"/><circle cx="27" cy="9" r="4"/><path d="M5 24h22"/></svg>`;
+const MENU = {
+  student: [['home', 'Home'], ['courses', 'Courses'], ['results', 'Results']],
+  teacher: [['home', 'Your courses'], ['grading', 'Grading'], ['report', 'Class report']],
+  admin: [['home', 'Requests'], ['users', 'Users'], ['courses', 'Courses'], ['report', 'School report']]
+};
+const go = to => { if (location.hash === to) render(); else location.hash = to; };
+const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:00`; };
+Pages.blocked = (text, href, label) => h`${UI.head('You cannot open this page')}${UI.empty(text, UI.link(href || '#/home', 'Go to ' + (label || 'home'), 'primary'))}`;
 
-  /* Menu per role: [group, [[page, label, icon]]] */
-  const MENU = {
-    Student: [['', [['dashboard', 'Dashboard', 'home']]],
-      ['Learning', [['courses', 'My Courses', 'book'], ['catalog', 'Course Catalog', 'grid'], ['schedule', 'Study Schedule', 'calendar'], ['attendance', 'Attendance', 'clipboard']]],
-      ['Examination', [['exams', 'Exam Schedule', 'clock'], ['results', 'Exam Results', 'chart'], ['history', 'Academic History', 'history'], ['certificates', 'Certificates', 'award']]],
-      ['Services', [['leave', 'Leave Request', 'leave'], ['announcements', 'Announcements', 'megaphone']]],
-      ['Account', [['profile', 'Profile and Settings', 'user']]]],
-    Teacher: [['', [['dashboard', 'Dashboard', 'home']]],
-      ['Teaching', [['courses', 'My Courses', 'book'], ['schedule', 'Teaching Schedule', 'calendar'], ['attendance', 'Attendance', 'clipboard'], ['scores', 'Exam Scores', 'chart']]],
-      ['Services', [['announcements', 'Announcements', 'megaphone']]], ['Account', [['profile', 'Profile and Settings', 'user']]]],
-    'Academic Office': [['', [['dashboard', 'Dashboard', 'home']]],
-      ['Management', [['students', 'Student Accounts', 'users'], ['offerings', 'Course Offerings', 'book'], ['exams', 'Examinations', 'clock'], ['certificates', 'Certificates', 'award'], ['attendance', 'Attendance', 'clipboard'], ['leave', 'Leave Requests', 'leave'], ['announcements', 'Announcements', 'megaphone']]],
-      ['Account', [['profile', 'Profile and Settings', 'user']]]]
-  };
-
-  const mark = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 7 3 12.500l13 5.500 13-5.500zM9 17v5c4 3 10 3 14 0v-5l-7 3z"/></svg>`;
-
-  /* ---- login and first login ---- */
-  function loginPage() {
-    root.innerHTML = `<main class="login"><section class="login-side">${mark}<h1>E-Learning Management System</h1><p>Courses, exams, results and student services in one place.</p></section>
-      <section class="login-form"><h2 tabindex="-1">Log in</h2><p class="muted">Use the ID you received from the Academic Office.</p>
-      ${form('login', field('Student or staff ID', 'login_id', { attrs: 'autocomplete="username" autofocus' }) + field('Password', 'password', { type: 'password', attrs: 'autocomplete="current-password"' }), 'Log in')}
-      <p class="muted">No account or forgot your password? Contact the Academic Office. Students cannot register themselves.</p>
-      <div class="demo"><strong>Demo accounts</strong><small>Choose one to fill in the form. Password: ${Store.DEFAULT_PASSWORD}</small><div>${[['S250001', 'Student'], ['S250006', 'First login'], ['T002', 'Teacher'], ['A001', 'Academic Office']].map(([id, l]) => `<button type="button" data-action="demo" data-id="${id}">${l}<small>${id}</small></button>`).join('')}</div></div></section></main>`;
+function page(name, id, u) {
+  const is = r => u.role === r, home = { student: Pages.studentHome, teacher: Pages.teacherHome, admin: Pages.adminHome };
+  if (name === 'home') return home[u.role]();
+  if (name === 'profile') return Pages.profile();
+  if (name === 'courses' && !is('teacher')) return Pages.courses();
+  if (name === 'results' && is('student')) return Pages.results();
+  if (name === 'grading' && is('teacher')) return Pages.grading();
+  if (name === 'users' && is('admin')) return Pages.users();
+  if (name === 'report' && !is('student')) return is('teacher') ? Pages.teacherReport() : Pages.schoolReport();
+  const c = name === 'course' && Store.course(id), l = name === 'lesson' && Store.lesson(id), a = (name === 'work' || name === 'grade') && Store.assessment(id);
+  if (c && is('student')) return Pages.studentCourse(c);
+  if (c && (is('admin') || Store.teaches(c))) return Pages.staffCourse(c);
+  if (l && is('student')) return Pages.studentLesson(l);
+  if (a && name === 'work' && is('student')) return Pages.studentWork(a);
+  if (a && name === 'grade' && Store.teaches(Store.course(a.course_id))) return Pages.grade(a);
+  return Pages.blocked('It does not exist, or your account cannot use it.');
+}
+function render(keepPlace) {
+  const u = Store.me(), [name = '', id] = location.hash.replace(/^#\/?/, '').split('/'), app = document.getElementById('app'), y = scrollY; UI.close();
+  if (!u) { if (name !== 'login' && name !== 'register') { history.replaceState(null, '', '#/login'); } app.innerHTML = String((name === 'register' ? Pages.register : Pages.login)()); }
+  else {
+    if (!name || name === 'login' || name === 'register') { history.replaceState(null, '', '#/home'); return render(); }
+    const inside = { course: u.role === 'teacher' ? 'home' : 'courses', lesson: 'courses', work: 'courses', grade: 'grading' }[name] || name;
+    app.innerHTML = String(h`<a class="skip" href="#main" data-skip>Skip to content</a><header class="top"><a class="brand" href="#/home">${LOGO} ELMS</a><nav aria-label="Main">${MENU[u.role].map(([to, label]) => h`<a href="#/${to}"${new Html(to === inside ? ' aria-current="page"' : '')}>${label}</a>`)}</nav><div class="account"><a href="#/profile"${new Html(name === 'profile' ? ' aria-current="page"' : '')}>${u.full_name}<small>${ROLE[u.role]}</small></a>${UI.button('logout', '', 'Log out', 'quiet small')}</div></header>
+      <main id="main" tabindex="-1">${page(name, id, u)}</main><footer><p>Prototype for System Analysis II, Group 3. Changes stay in this browser only.</p>${UI.button('reset-ask', '', 'Reset sample data', 'quiet small')}</footer>`);
   }
-  Actions.demo = el => { const f = root.querySelector('form'); f.login_id.value = el.dataset.id; f.password.value = Store.DEFAULT_PASSWORD; f.querySelector('button').focus(); };
-  Forms.login = d => { const r = Store.login(d.login_id, d.password); if (r.error) return r.error; if (/^#\/dashboard$/.test(location.hash)) render(); else location.hash = '#/dashboard'; };
+  const title = app.querySelector('h1'); document.title = (title ? title.textContent + ' | ' : '') + 'ELMS';
+  if (keepPlace === true) scrollTo(0, y); else { scrollTo(0, 0); if (render.ready && title) title.focus({ preventScroll: true }); } render.ready = true;
+}
+function fail(place, message) { const box = place && place.querySelector('.error'); if (box) { box.textContent = message; box.hidden = false; } else UI.toast(message); }
+Actions.close = () => UI.close();
+Actions['reset-ask'] = () => UI.dialog('Reset sample data?', h`<p>This deletes every change made in this browser and logs you out.</p><div class="actions">${UI.button('reset', '', 'Reset', 'primary')}${UI.button('close', '', 'Keep my changes', 'quiet')}</div>`);
+Actions.reset = () => { Store.reset(); go('#/login'); return 'Sample data is back to the start'; };
 
-  function firstLoginPage(u) {
-    root.innerHTML = `<main class="login single"><section class="login-form"><h1 tabindex="-1">Choose your own password</h1><p class="muted">Welcome, ${esc(u.full_name)}. This is your first login, so please replace the password you received.</p>${form('firstPassword', UI.passwordFields(), 'Save and continue')}<button type="button" class="btn quiet" data-action="logout">Log out</button></section></main>`;
-  }
-  Forms.firstPassword = d => { const error = UI.checkPassword(d); if (error) return error; Store.setPassword(App.user.user_id, d.next); render(); UI.toast('Password saved'); };
-
-  /* ---- main layout ---- */
-  function layout(u, page, content) {
-    const unread = UI.notifications(u).filter(n => !n.is_read).length, on = page === 'course' ? 'courses' : page;
-    root.innerHTML = `<a class="skip" href="#content" data-action="skip">Skip to content</a>
-      <aside class="sidebar" id="sidebar"><div class="brand">${mark}<span>ELMS<small>${esc(u.role)}</small></span></div>
-        <nav aria-label="Main menu">${MENU[u.role].map(([g, items]) => `${g ? `<h2>${g}</h2>` : ''}${items.map(([p, l, i]) => `<a href="#/${p}" ${p === on ? 'aria-current="page"' : ''}>${icon(i)}${l}</a>`).join('')}`).join('')}</nav>
-        <button type="button" class="reset" data-action="resetDemo">Reset demo data</button></aside>
-      <div class="scrim" data-action="menu"></div>
-      <div class="main"><header class="topbar"><button type="button" class="icon-btn menu-btn" data-action="menu" aria-label="Open menu" aria-controls="sidebar">${icon('menu')}</button>
-        <span class="spacer"></span>
-        <button type="button" class="icon-btn" data-action="notifications" aria-label="Notifications, ${unread} unread">${icon('bell')}${unread ? `<b>${unread}</b>` : ''}</button>
-        <a class="who" href="#/profile"><span aria-hidden="true">${esc(u.full_name.split(' ').map(w => w[0]).join(''))}</span><div>${esc(u.full_name)}<small>${esc(u.login_id)}</small></div></a>
-        <button type="button" class="icon-btn" data-action="logout" aria-label="Log out">${icon('logout')}</button></header>
-        <main id="content">${content}</main></div>`;
-  }
-
-  let lastRoute = null;
-  function render() {
-    const u = App.user = Store.current();
-    document.body.classList.remove('menu-open');
-    if (!u || !u.is_active) { lastRoute = null; document.title = 'Log in | ELMS'; return loginPage(); }
-    if (u.must_change_password) { document.title = 'First login | ELMS'; return firstLoginPage(u); }
-    const [page = 'dashboard', ...args] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-    const view = Pages[u.role][page] || Pages.shared[page];
-    if (!view) { location.replace('#/dashboard'); return; }
-    layout(u, page, view(u, args));
-    const h1 = root.querySelector('#content h1'); document.title = `${h1 ? h1.textContent : 'ELMS'} | ELMS`;
-    const route = u.user_id + location.hash; if (lastRoute !== null && route !== lastRoute) { window.scrollTo(0, 0); if (h1) h1.focus({ preventScroll: true }); } lastRoute = route;
-  }
-  const done = message => { UI.closeModal(); render(); UI.toast(message); };
-
-  Actions.menu = () => document.body.classList.toggle('menu-open');
-  Actions.skip = () => root.querySelector('#content h1').focus();
-  Actions.logout = () => { Store.logout(); UI.closeModal(); render(); };
-  Actions.resetDemo = () => UI.modal('Reset demo data?', `<p>This removes every change you made in the prototype and restores the sample data.</p><div class="form-actions">${UI.button('Reset data', 'data-action="confirmReset"')}${UI.button('Keep my changes', 'data-action="closeModal"', 'quiet')}</div>`);
-  Actions.confirmReset = () => { Store.reset(); if (!Store.current()) Store.logout(); done('Sample data restored'); };
-
-  /* ---- events: data-action for clicks, data-form for forms ---- */
-  document.addEventListener('click', e => { const el = e.target.closest('[data-action]'); if (el && Actions[el.dataset.action]) { if (el.tagName === 'A') e.preventDefault(); Actions[el.dataset.action](el); } });
-  document.addEventListener('submit', e => {
-    e.preventDefault(); const f = e.target; if (!f.dataset.form) return;
-    const error = Forms[f.dataset.form](Object.fromEntries(new FormData(f)));
-    const p = f.querySelector('.form-error'); if (error && p) { p.textContent = error; p.hidden = false; p.scrollIntoView({ block: 'nearest' }); }
-  });
-  /* live filters keep the focus while the page updates */
-  document.addEventListener('input', e => {
-    const f = e.target.closest('[data-live]'); if (!f) return;
-    const name = f.dataset.live; Forms['live' + name[0].toUpperCase() + name.slice(1)](Object.fromEntries(new FormData(f)));
-    const key = e.target.name, pos = e.target.type === 'search' ? e.target.selectionStart : null; render();
-    const again = root.querySelector(`[data-live="${name}"] [name="${key}"]`); again.focus(); if (pos !== null) again.setSelectionRange(pos, pos);
-  });
-  window.addEventListener('hashchange', render);
-
-  return { user: null, render, done };
-})();
-App.render();
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-skip]')) { e.preventDefault(); document.getElementById('main').focus(); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  // An action returns a message when it changed something; the page is then drawn again
+  try { const message = Actions[b.dataset.act](b.dataset.id, b); if (message) { if (Store.me() && !['sample-file', 'csv-class', 'csv-school'].includes(b.dataset.act)) render(true); UI.toast(message); } } catch (err) { fail(b.closest('dialog, form'), err.message); }
+});
+document.addEventListener('submit', e => {
+  const form = e.target.closest('[data-form]'); if (!form) return; e.preventDefault();
+  try { const hash = location.hash, message = Forms[form.dataset.form](Object.fromEntries(new FormData(form)), form.dataset.id); if (message) { if (location.hash === hash) render(true); UI.toast(message); } } catch (err) { fail(form, err.message); const box = form.querySelector('.error'); if (box) box.scrollIntoView({ block: 'nearest' }); }
+});
+document.addEventListener('change', e => { const s = e.target.closest('[data-role]'); if (!s) return; try { const u = Store.setRole(s.dataset.role, s.value); UI.toast(`${u.full_name} is now ${u.role === 'admin' ? 'an admin' : 'a ' + u.role}.`); } catch (err) { s.value = Store.user(s.dataset.role).role; UI.toast(err.message); } });
+document.addEventListener('input', e => { if (!e.target.matches('[data-filter]')) return; const q = e.target.value.trim().toLowerCase(); let n = 0; document.querySelectorAll('#users tbody tr').forEach(r => { const hit = (r.cells[0].textContent + ' ' + r.cells[1].textContent).toLowerCase().includes(q); r.hidden = !hit; n += hit; }); document.getElementById('no-users').hidden = n > 0; });
+addEventListener('hashchange', () => render());
+render();

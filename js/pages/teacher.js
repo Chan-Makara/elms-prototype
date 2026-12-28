@@ -1,90 +1,53 @@
-/* Teacher pages */
-(() => {
-  const { esc, head, card, badge, button, linkButton, table, field, form, stat, empty, date, dateTime, weekday, time, score } = UI;
-  const P = Pages.Teacher;
-  const mine = u => Store.all('course_offering', o => o.teacher_id === u.user_id).map(o => Store.offering(o.offering_id));
-  const current = u => mine(u).filter(o => o.semester.end_date >= Store.TODAY);
-  const toMark = o => Store.all('submission', s => s.score == null && Store.byId('assignment', 'assignment_id', s.assignment_id).offering_id === o.offering_id);
-  const studentOf = enrollmentId => Store.user(Store.byId('enrollment', 'enrollment_id', enrollmentId).student_id);
+/* Teacher pages: courses, lessons, materials, assessments, grading, class report */
+const myCourses = () => Store.all('courses', c => Store.teaches(c));
+const toGrade = c => Store.assessmentsOf(c.course_id).flatMap(a => Store.submissionsFor(a.assessment_id)).filter(s => s.status !== 'published');
+Pages.teacherHome = () => { const list = myCourses();
+  return h`${UI.head('Your courses', 'Create courses, add lessons and see your class.', UI.button('course-form', '', 'New course', 'primary'))}
+    ${list.length ? list.map(c => { const n = toGrade(c).length; return h`<article class="course-row side"><div><h3><a href="#/course/${c.course_id}">${c.title}</a></h3><p>${c.description}</p><p class="muted">${plural(Store.lessonsOf(c.course_id).length, 'lesson')}, ${plural(Store.classList(c.course_id).length, 'student')}</p></div><div>${n ? UI.link('#/grading', `Grade work (${n})`) : h`<p class="muted">Nothing to grade</p>`}</div></article>`; }) : UI.empty('You have no courses yet.', UI.button('course-form', '', 'Create your first course', 'primary'))}`; };
+Pages.staffCourse = c => {
+  const mine = Store.teaches(c), lessons = Store.lessonsOf(c.course_id), work = Store.assessmentsOf(c.course_id), students = Store.classList(c.course_id);
+  return h`${UI.head(c.title, c.description, mine && UI.button('course-form', c.course_id, 'Edit course'), ['#/' + (mine ? 'home' : 'courses'), mine ? 'your courses' : 'courses'])}${!mine && h`<p class="muted">Taught by ${Store.user(c.teacher_id).full_name}</p>`}
+    <section><div class="course-top"><h2>Lessons and materials</h2>${mine && UI.button('lesson-form', 'new-' + c.course_id, 'Add lesson')}</div>
+      ${lessons.length ? h`<ol class="path edit">${lessons.map((l, i) => h`<li><i>${i + 1}</i><div><h3>${l.title}</h3><p>${l.content}</p><ul class="files">${Store.materialsOf(l.lesson_id).map(m => h`<li>${UI.file(m)}${mine && UI.button('material-delete', m.material_id, 'Delete', 'quiet small', m.file_name)}</li>`)}</ul>
+        ${mine && h`<div class="actions">${UI.button('material-form', l.lesson_id, 'Add material', 'small', 'to ' + l.title)}${UI.button('lesson-form', l.lesson_id, 'Edit', 'quiet small', l.title)}${i > 0 && UI.button('lesson-up', l.lesson_id, 'Move up', 'quiet small', l.title)}${i < lessons.length - 1 && UI.button('lesson-down', l.lesson_id, 'Move down', 'quiet small', l.title)}${UI.button('lesson-delete', l.lesson_id, 'Delete', 'quiet small', l.title)}</div>`}</div></li>`)}</ol>` : h`<p class="muted">There are no lessons yet.</p>`}</section>
+    <section><div class="course-top"><h2>Quizzes and assignments</h2>${mine && UI.button('work-form', 'new-' + c.course_id, 'Add work')}</div>
+      ${work.length ? UI.table('Quizzes and assignments', ['Title', 'Type', 'Due', 'Handed in', ...(mine ? ['Change'] : [])], work.map(a => [mine ? h`<a href="#/grade/${a.assessment_id}">${a.title}</a>` : a.title, TYPE[a.type], showDate(a.due_date), `${Store.submissionsFor(a.assessment_id).length} of ${students.length}`, ...(mine ? [h`<span class="inline">${UI.button('work-form', a.assessment_id, 'Edit', 'quiet small', a.title)}${UI.button('work-delete', a.assessment_id, 'Delete', 'quiet small', a.title)}</span>`] : [])])) : h`<p class="muted">There is no work yet.</p>`}</section>
+    <section><h2>Class list</h2>${students.length ? UI.table('Class list', ['Student', 'Email', 'Lessons completed'], students.map(u => [u.full_name, u.email, UI.meter(Store.progress(u.user_id, c.course_id).percent, 'Lessons completed by ' + u.full_name)])) : h`<p class="muted">Students show here after an admin approves their request.</p>`}</section>`;
+};
+Pages.grading = () => { const list = myCourses().flatMap(c => Store.assessmentsOf(c.course_id).map(a => ({ c, a, s: Store.submissionsFor(a.assessment_id) }))), n = (x, st) => x.s.filter(s => s.status === st).length;
+  return h`${UI.head('Grading', 'Give a score, then publish it so the student can see it.')}${list.length ? UI.table('Work to grade', ['Title', 'Course', 'To grade', 'To publish', 'Published'], list.map(x => [h`<a href="#/grade/${x.a.assessment_id}">${x.a.title}</a>`, x.c.title, n(x, 'submitted'), n(x, 'graded'), n(x, 'published')])) : UI.empty('Add a quiz or an assignment to a course first.', UI.link('#/home', 'Go to your courses', 'primary'))}`; };
+Pages.grade = a => { const c = Store.course(a.course_id), list = Store.submissionsFor(a.assessment_id), missing = Store.classList(c.course_id).filter(u => !Store.submissionOf(u.user_id, a.assessment_id));
+  return h`${UI.head(a.title, `${TYPE[a.type]} for ${c.title}, maximum score ${a.max_score}`, '', ['#/grading', 'grading'])}<section class="sheet"><h2>${a.type === 'quiz' ? 'Questions' : 'Instructions'}</h2>${questionList(a.questions)}</section>
+    ${list.map(s => { const u = Store.user(s.student_id); return h`<article class="sheet two"><div><h2>${u.full_name}</h2><p class="muted">Handed in ${showDate(s.submitted_at)}${Store.isLate(s) && ' (late)'}</p><div class="answer">${questionList(s.answer)}</div></div>
+      <div>${s.status === 'published' ? h`${UI.mark(s.score, a.max_score, true)}${s.feedback && h`<p class="pen">${s.feedback}</p>`}<p class="muted">Published. The student can see it.</p>${UI.button('take-back', s.submission_id, 'Take back grade', 'quiet', 'of ' + u.full_name)}`
+        : UI.form('grade', s.submission_id, h`<div class="field"><label for="s${s.submission_id}">Score out of ${a.max_score}</label><input id="s${s.submission_id}" name="score" type="number" min="0" max="${a.max_score}" step="0.01" value="${s.score}" required></div><div class="field"><label for="k${s.submission_id}">Feedback <span>(optional)</span></label><textarea id="k${s.submission_id}" name="feedback" rows="2">${s.feedback}</textarea></div>${s.status === 'graded' && h`<p class="muted">Graded, not published. The student cannot see it yet.</p>`}`, 'Save grade', s.status === 'graded' && UI.button('publish', s.submission_id, 'Publish grade', '', 'of ' + u.full_name))}</div></article>`; })}
+    ${!list.length && UI.empty('Nobody has handed in this work yet.')}${missing.length > 0 && h`<p class="muted">Not handed in: ${missing.map(u => u.full_name).join(', ')}.</p>`}`; };
+Pages.teacherReport = () => { const list = myCourses();
+  return h`${UI.head('Class report', `${Store.me().full_name}, ${showDate(today())}`, h`<div class="actions no-print">${UI.button('print', '', 'Print report', 'primary')}${UI.button('csv-class', '', 'Download for Excel')}</div>`)}
+    ${list.map(c => { const rows = Store.classReport(c.course_id), n = Store.assessmentsOf(c.course_id).length; return h`<section><h2>${c.title}</h2>${rows.length ? h`${UI.table('Report for ' + c.title, ['Student', 'Lessons completed', 'Work handed in', 'Result'], rows.map(r => [r.user.full_name, UI.meter(r.progress.percent, 'Lessons completed by ' + r.user.full_name), `${r.submitted} of ${n}`, percent(r.result)]))}<p>Class average: ${percent(Store.mean(rows.map(r => r.progress.percent)))} of lessons completed. Average result: ${percent(Store.mean(rows.map(r => r.result).filter(r => r != null))).toLowerCase()}.</p>` : h`<p class="muted">This class has no students yet.</p>`}</section>`; })}${!list.length && UI.empty('Reports show here after you create a course.', UI.link('#/home', 'Go to your courses', 'primary'))}`; };
 
-  P.dashboard = u => {
-    const list = current(u), marks = list.flatMap(toMark), ids = list.map(o => o.offering_id), exams = Store.all('exam', x => ids.includes(x.offering_id) && x.starts_at >= Store.NOW);
-    return head(`Hello, ${u.full_name}`, `${weekday(Store.TODAY)}, ${date(Store.TODAY)}`) +
-      `<div class="stats">${stat('Current courses', list.length, 'this semester', '#/courses')}${stat('Submissions to mark', marks.length, 'waiting for a score', '#/courses')}${stat('Upcoming exams', exams.length, 'in your courses', '#/scores')}</div>
-      <div class="grid split">${card('Submissions to mark', marks.length ? `<ul class="rows">${marks.map(s => { const a = Store.byId('assignment', 'assignment_id', s.assignment_id); return `<li><div><a href="#/course/${a.offering_id}/submissions">${esc(studentOf(s.enrollment_id).full_name)}</a><small>${esc(a.title)}</small></div><small class="end">${date(s.submitted_at)}</small></li>`; }).join('')}</ul>` : empty('Nothing to mark', 'New student submissions appear here.'))}
-      ${card('Latest announcements', `<ul class="rows">${Store.announcements(u).slice(0, 4).map(a => `<li><div><a href="#/announcements">${esc(a.title)}</a><small>${esc(a.category)}, ${date(a.published_at)}</small></div></li>`).join('')}</ul>`)}</div>`;
-  };
-
-  P.courses = u => head('My Courses', 'Courses assigned to you by the Academic Office.') + `<div class="tiles">${current(u).map(o => `<a class="card tile" href="#/course/${o.offering_id}"><small>${esc(o.course.course_code)}, class ${esc(o.class_group.class_code)}</small><h3>${esc(o.course.title)}</h3><p>${Store.all('enrollment', e => e.offering_id === o.offering_id).length} students</p><footer><span>${Store.all('lesson', l => l.offering_id === o.offering_id).length} lessons</span><span>${toMark(o).length} to mark</span></footer></a>`).join('')}</div>`;
-
-  P.schedule = u => head('Teaching Schedule', 'Your classes this semester.') + UI.timetable(current(u).map(o => o.offering_id));
-
-  const TABS = [['lessons', 'Lessons'], ['assignments', 'Assignments'], ['submissions', 'Submissions'], ['schedule', 'Schedule'], ['participants', 'Participants'], ['competencies', 'Competencies']];
-  P.course = (u, [id, tab = 'lessons']) => {
-    const o = mine(u).find(x => x.offering_id === Number(id));
-    if (!o) return head('Course not available') + empty('This course is not assigned to you', 'Open My Courses to see your courses.');
-    const assignments = Store.all('assignment', a => a.offering_id === o.offering_id);
-    const views = {
-      lessons: () => `<div class="card-head"><h2>Lessons</h2>${button('Add lesson', `data-action="newLesson" data-id="${o.offering_id}"`, 'primary', 'plus')}</div>` + (Store.all('lesson', l => l.offering_id === o.offering_id).map(l => `<article class="lesson"><div><small>Lesson ${l.lesson_no}, ${date(l.published_on)}</small><h3>${esc(l.title)}</h3><div class="materials">${UI.materials(l.lesson_id)}</div></div></article>`).join('') || empty('No lessons yet', 'Add the first lesson for this class.')),
-      assignments: () => `<div class="card-head"><h2>Assignments</h2>${button('Add assignment', `data-action="newAssignment" data-id="${o.offering_id}"`, 'primary', 'plus')}</div>` + (assignments.map(a => `<article class="lesson"><div><small>Due ${dateTime(a.due_at)}, ${score(a.max_score)} points</small><h3>${esc(a.title)}</h3><p>${esc(a.instructions)}</p></div><small class="end">${Store.all('submission', s => s.assignment_id === a.assignment_id).length} submitted</small></article>`).join('') || empty('No assignments yet', 'Add an assignment for this class.')),
-      submissions: () => { const subs = Store.all('submission', s => assignments.some(a => a.assignment_id === s.assignment_id)); return subs.length ? table([['Student', s => `<strong>${esc(studentOf(s.enrollment_id).full_name)}</strong>`], ['Assignment', s => esc(Store.byId('assignment', 'assignment_id', s.assignment_id).title)], ['File', s => esc(s.file_name)], ['Submitted', s => dateTime(s.submitted_at)], ['Score', s => s.score == null ? badge('Not marked', 'warn') : `${score(s.score)} / ${score(Store.byId('assignment', 'assignment_id', s.assignment_id).max_score)}`], ['', s => button(s.score == null ? 'Mark' : 'Edit mark', `data-action="mark" data-id="${s.submission_id}"`, 'quiet')]], subs, 'Submissions') : empty('No submissions yet', 'Student work appears here.'); },
-      schedule: () => UI.offeringSchedule(o.offering_id), participants: () => UI.participants(o), competencies: () => UI.competencies(o.course_id)
-    };
-    if (!views[tab]) tab = 'lessons';
-    return UI.courseHead(o) + UI.tabs(TABS, `#/course/${o.offering_id}`, tab) + `<section class="card">${views[tab]()}</section>`;
-  };
-
-  const notifyClass = (offeringId, message) => Store.all('enrollment', e => e.offering_id === offeringId).forEach(e => Store.notify(e.student_id, message, 'courses'));
-  const hidden = id => `<input type="hidden" name="id" value="${id}">`;
-  Actions.newLesson = el => UI.modal('Add lesson', form('lesson', hidden(el.dataset.id) + field('Lesson title', 'title', { attrs: 'maxlength="150"' }) + field('Material type', 'type', { options: ['File', 'Video', 'Link'] }) + field('Material title', 'material') + field('File path or link', 'url', { hint: 'For a link, start with https://' }), 'Publish lesson'));
-  Forms.lesson = d => {
-    if (d.type === 'Link' && !/^https?:\/\//i.test(d.url)) return 'A link must start with https:// or http://.';
-    const id = Number(d.id), no = Math.max(0, ...Store.all('lesson', l => l.offering_id === id).map(l => l.lesson_no)) + 1;
-    const l = Store.insert('lesson', { offering_id: id, lesson_no: no, title: d.title.trim(), published_on: Store.TODAY }, 'lesson_id');
-    Store.insert('learning_material', { lesson_id: l.lesson_id, material_type: d.type, title: d.material.trim(), url: d.url.trim() }, 'material_id');
-    notifyClass(id, `New lesson in ${Store.offering(id).course.title}: ${l.title}.`); App.done('Lesson published');
-  };
-  Actions.newAssignment = el => UI.modal('Add assignment', form('assignment', hidden(el.dataset.id) + field('Title', 'title', { attrs: 'maxlength="150"' }) + field('Instructions', 'instructions', { type: 'textarea' }) + field('Due date', 'due', { type: 'date', attrs: `min="${Store.TODAY}"` }) + field('Points', 'max', { type: 'number', value: 100, attrs: 'min="1" max="100"' }), 'Publish assignment'));
-  Forms.assignment = d => {
-    const id = Number(d.id);
-    Store.insert('assignment', { offering_id: id, title: d.title.trim(), instructions: d.instructions.trim(), due_at: d.due + ' 23:59:00', max_score: Number(d.max) }, 'assignment_id');
-    notifyClass(id, `New assignment in ${Store.offering(id).course.title}: ${d.title.trim()}.`); App.done('Assignment published');
-  };
-  Actions.mark = el => { const s = Store.byId('submission', 'submission_id', el.dataset.id), a = Store.byId('assignment', 'assignment_id', s.assignment_id); UI.modal(`Mark ${studentOf(s.enrollment_id).full_name}`, `<p class="muted">${esc(a.title)}, ${esc(s.file_name)}</p>` + form('mark', hidden(s.submission_id) + field(`Score out of ${score(a.max_score)}`, 'score', { type: 'number', value: s.score, attrs: `min="0" max="${a.max_score}" step="0.5"` }) + field('Feedback', 'feedback', { type: 'textarea', value: s.feedback, required: false }), 'Save mark')); };
-  Forms.mark = d => { const s = Store.byId('submission', 'submission_id', d.id); Store.update(s, { score: Number(d.score), feedback: d.feedback.trim() || null }); Store.notify(studentOf(s.enrollment_id).user_id, `Your work was marked: ${Store.byId('assignment', 'assignment_id', s.assignment_id).title}.`, 'courses'); App.done('Mark saved'); };
-
-  /* ---- attendance (Function 4.0) ---- */
-  const className = c => `Session ${Store.sessionNo(c.s)}, ${time(c.s.start_time)}–${time(c.s.end_time)}`;
-  const recordsOf = c => Store.all('attendance', a => a.schedule_id === c.s.schedule_id && a.session_date === c.day);
-  const classStudents = o => Store.all('enrollment', e => e.offering_id === o.offering_id && e.status === 'Enrolled');
-  P.attendance = (u, [scheduleId, day]) => {
-    const list = current(u).flatMap(Store.classDates).sort((a, b) => b.day.localeCompare(a.day) || a.s.start_time.localeCompare(b.s.start_time));
-    const c = list.find(x => x.s.schedule_id === Number(scheduleId) && x.day === day);
-    if (c) {
-      const records = recordsOf(c), old = e => records.find(a => a.enrollment_id === e.enrollment_id), leave = e => Store.approvedLeave(e.student_id, c.day, c.s);
-      return head(`Attendance: ${c.o.course.title}`, `${weekday(c.day)}, ${date(c.day)}. ${className(c)}, class ${c.o.class_group.class_code}`, linkButton('Back to classes', '#/attendance')) +
-        card('', form('attendance', `<input type="hidden" name="schedule" value="${c.s.schedule_id}"><input type="hidden" name="day" value="${c.day}">` + table([['Student ID', e => esc(Store.user(e.student_id).login_id)], ['Student', e => `<strong>${esc(Store.user(e.student_id).full_name)}</strong>`], ['Approved leave', e => leave(e) ? badge(leave(e).leave_session, 'info') : '–'],
-          ['Status', e => { const now = old(e) ? old(e).status : leave(e) ? 'Excused' : 'Present'; return `<select name="e${e.enrollment_id}" aria-label="Status for ${esc(Store.user(e.student_id).full_name)}">${['Present', 'Late', leave(e) ? 'Excused' : 'Absent'].map(s => `<option ${s === now ? 'selected' : ''}>${s}</option>`).join('')}</select>`; }]], classStudents(c.o), 'Class attendance'), 'Save attendance') + '<p class="muted">Students with approved leave are excused automatically. Choose Present if the student came to class.</p>');
-    }
-    const n = (x, s) => recordsOf(x).filter(a => a.status === s).length;
-    return head('Attendance', 'Open a class to mark each student Present, Late or Absent.') + card('Classes this semester', list.length ? table([['Date', x => `<strong>${weekday(x.day).slice(0, 3)}, ${date(x.day)}</strong>${x.day === Store.TODAY ? ' ' + badge('Today', 'info') : ''}`], ['Time', x => className(x)], ['Course', x => `${esc(x.o.course.title)} (${esc(x.o.class_group.class_code)})`], ['Attended', x => recordsOf(x).length ? `${n(x, 'Present') + n(x, 'Late')} / ${recordsOf(x).length}` : badge('Not taken')], ['Absent', x => recordsOf(x).length ? n(x, 'Absent') : '–', 'num'], ['Excused', x => recordsOf(x).length ? n(x, 'Excused') : '–', 'num'],
-      ['', x => linkButton(recordsOf(x).length ? 'Edit' : 'Take attendance', `#/attendance/${x.s.schedule_id}/${x.day}`, recordsOf(x).length ? 'quiet' : 'primary')]], list, 'Classes') : empty('No classes yet', 'Classes appear here when the Academic Office adds class times.'));
-  };
-  Forms.attendance = d => {
-    const s = Store.byId('class_schedule', 'schedule_id', d.schedule);
-    classStudents({ offering_id: s.offering_id }).forEach(e => Store.saveAttendance(e.enrollment_id, s, d.day, d['e' + e.enrollment_id], App.user.user_id));
-    location.hash = '#/attendance'; App.done('Attendance saved');
-  };
-
-  /* ---- exam timetable and scores (Function 3.0) ---- */
-  P.scores = (u, [examId]) => {
-    const ids = mine(u).map(o => o.offering_id), exams = Store.all('exam', x => ids.includes(x.offering_id) && !x.results_published).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-    const x = exams.find(e => e.exam_id === Number(examId));
-    if (x) {
-      const o = Store.offering(x.offering_id), rows = Store.all('exam_result', r => r.exam_id === x.exam_id);
-      return head(`${x.exam_type} scores`, `${o.course.title}, ${dateTime(x.starts_at)}`, linkButton('Back to exams', '#/scores')) + card('', form('scores', hidden(x.exam_id) + table([['Seat', r => r.seat_no], ['Student', r => esc(studentOf(r.enrollment_id).full_name)], ['Score (0–100)', r => `<input type="number" min="0" max="100" step="0.5" name="s${r.enrollment_id}" value="${r.score ?? ''}" aria-label="Score for ${esc(studentOf(r.enrollment_id).full_name)}">`]], rows, 'Exam scores'), 'Save scores') + '<p class="muted">Students see the scores after the Academic Office publishes them.</p>');
-    }
-    return head('Exam Scores', 'Your exam timetable. Open an exam to enter scores.') + card('Exams', exams.length ? table([['Course', e => `<strong>${esc(Store.offering(e.offering_id).course.title)}</strong>`], ['Type', e => badge(e.exam_type)], ['Date', e => dateTime(e.starts_at)], ['Room', e => esc(Store.room(e.room_id).room_code)], ['Marked', e => { const r = Store.all('exam_result', q => q.exam_id === e.exam_id); return `${r.filter(q => q.score != null).length} / ${r.length}`; }, 'num'], ['', e => linkButton('Enter scores', `#/scores/${e.exam_id}`)]], exams, 'Exams') : empty('No open exams', 'Exams appear here when the Academic Office schedules them.'));
-  };
-  Forms.scores = d => { Store.all('exam_result', r => r.exam_id === Number(d.id)).forEach(r => { const v = d['s' + r.enrollment_id]; Store.update(r, { score: v === '' ? null : Number(v) }); }); App.done('Scores saved'); };
-})();
+Actions['course-form'] = id => { const c = Store.course(id) || {}; UI.dialog(id ? 'Edit course' : 'New course', UI.form('course', id, [UI.field('title', 'Course title', { value: c.title, max: 150 }), UI.field('description', 'Description', { value: c.description, rows: 3, required: false })], id ? 'Save course' : 'Create course')); };
+// ids: "new-<course>" adds to that course, a plain number edits that row
+const target = (id, find) => { const add = String(id).startsWith('new-'), row = add ? {} : find(id); return { add, row, course: add ? id.slice(4) : row.course_id }; };
+Actions['lesson-form'] = id => { const t = target(id, Store.lesson); UI.dialog(t.add ? 'Add lesson' : 'Edit lesson', UI.form('lesson', id, [UI.field('title', 'Lesson title', { value: t.row.title, max: 150 }), UI.field('content', 'Lesson text', { value: t.row.content, rows: 6, required: false })], t.add ? 'Add lesson' : 'Save lesson')); };
+Actions['material-form'] = id => UI.dialog('Add material to ' + Store.lesson(id).title, UI.form('material', id, [UI.field('file_name', 'File name', { max: 150, note: 'For example: slides.pdf' }), UI.field('file_url', 'File link', { max: 255, note: 'Starts with https:// or /files/' })], 'Add material'));
+Actions['work-form'] = id => { const t = target(id, Store.assessment), a = t.row; UI.dialog(t.add ? 'Add work' : 'Edit work', UI.form('work', id, [UI.field('type', 'Type', { value: a.type, options: Object.entries(TYPE) }), UI.field('title', 'Title', { value: a.title, max: 150 }), UI.field('questions', 'Questions or instructions', { value: a.questions, rows: 5, note: 'Write one question on each line.' }), UI.field('max_score', 'Maximum score', { type: 'number', value: a.max_score || 100, top: 999 }), UI.field('due_date', 'Due date', { type: 'datetime-local', value: a.due_date ? a.due_date.slice(0, 16).replace(' ', 'T') : '', required: false })], t.add ? 'Add work' : 'Save work')); };
+Forms.course = (f, id) => { const c = Store.saveCourse(id, f); if (!id) go('#/course/' + c.course_id); return id ? 'Course saved' : 'Course created'; };
+Forms.lesson = (f, id) => { const t = target(id, Store.lesson); Store.saveLesson(t.course, t.add ? null : id, f); return t.add ? 'Lesson added' : 'Lesson saved'; };
+Forms.material = (f, id) => { Store.addMaterial(id, f); return 'Material added'; };
+Forms.work = (f, id) => { const t = target(id, Store.assessment); Store.saveAssessment(t.course, t.add ? null : id, f); return t.add ? 'Work added' : 'Work saved'; };
+Forms.grade = (f, id) => { Store.gradeWork(id, f); return 'Grade saved. Publish it when you are ready.'; };
+// saves the score on the screen first, so an unsaved change is not lost
+Actions.publish = (id, button) => { const f = button.closest('form'); if (f) Store.gradeWork(id, Object.fromEntries(new FormData(f))); Store.publishGrade(id, true); return 'Grade published'; };
+Actions['take-back'] = id => { Store.publishGrade(id, false); return 'Grade taken back. The student cannot see it now.'; };
+Actions['lesson-up'] = id => { Store.moveLesson(id, -1); return 'Lesson moved up'; };
+Actions['lesson-down'] = id => { Store.moveLesson(id, 1); return 'Lesson moved down'; };
+const askDelete = (name, act, id) => UI.dialog(`Delete ${name}?`, h`<p>You cannot undo this.</p><p class="error" role="alert" hidden></p><div class="actions">${UI.button(act, id, 'Delete', 'primary')}${UI.button('close', '', 'Keep it', 'quiet')}</div>`);
+Actions['lesson-delete'] = id => askDelete(Store.lesson(id).title, 'lesson-delete-yes', id);
+Actions['material-delete'] = id => askDelete(Store.material(id).file_name, 'material-delete-yes', id);
+Actions['work-delete'] = id => askDelete(Store.assessment(id).title, 'work-delete-yes', id);
+Actions['lesson-delete-yes'] = id => { Store.deleteLesson(id); return 'Lesson deleted'; };
+Actions['material-delete-yes'] = id => { Store.deleteMaterial(id); return 'Material deleted'; };
+Actions['work-delete-yes'] = id => { Store.deleteAssessment(id); return 'Work deleted'; };
+Actions.print = () => { window.print(); return ''; };
+Actions['csv-class'] = () => { UI.download('class-report.csv', [['Course', 'Student', 'Lessons completed %', 'Work handed in', 'Result %'], ...myCourses().flatMap(c => Store.classReport(c.course_id).map(r => [c.title, r.user.full_name, r.progress.percent, r.submitted, r.result]))]); return 'Report downloaded'; };
